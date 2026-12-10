@@ -1,0 +1,18 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_AxisStatus" Id="{0e35f305-152d-4388-b498-4887cdf4a5b6}">
+    <Declaration><![CDATA[TYPE ST_AxisStatus :
+STRUCT
+    eState          : E_AxisState;      // Current internal state machine step
+    bReady          : BOOL;             // Axis powered and ready for motion
+    bBusy           : BOOL;             // Trajectory generator actively executing
+    bInPosition     : BOOL;             // Target reached within standstill window
+    bError          : BOOL;             // Active NC or drive fault present
+    nNcErrorId      : UDINT;            // NC error code (e.g., 0x4260)
+    nDriveDiagCode  : UDINT;            // AX5206 S-0-0390 fault code (e.g., 0xFxxx)
+    fActPos         : LREAL;            // Live actual position
+    fActVel         : LREAL;            // Live actual velocity
+END_STRUCT
+END_TYPE]]></Declaration>
+  </DUT>
+</TcPlcObject>

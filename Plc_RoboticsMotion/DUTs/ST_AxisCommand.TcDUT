@@ -1,0 +1,16 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_AxisCommand" Id="{ae7d7cd7-b945-428e-8c09-c11baafbe855}">
+    <Declaration><![CDATA[TYPE ST_AxisCommand :
+STRUCT
+    bEnable         : BOOL;             // Energize drive & NC controller
+    bMoveAbs        : BOOL;             // Rising-edge trigger for absolute move
+    bHalt           : BOOL;             // Rising-edge trigger for controlled stop
+    bReset          : BOOL;             // Rising-edge trigger for 4-step fault recovery
+    fTargetPos      : LREAL;            // Target position [mm or deg]
+    fTargetVel      : LREAL := 100.0;   // Target velocity [mm/s or deg/s]
+    fOverride       : LREAL := 100.0;   // Velocity override [0.0 .. 100.0 %]
+END_STRUCT
+END_TYPE]]></Declaration>
+  </DUT>
+</TcPlcObject>

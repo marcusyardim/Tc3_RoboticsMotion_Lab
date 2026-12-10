@@ -1,0 +1,18 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="E_AxisState" Id="{28e8a62a-a1eb-44de-9e1a-e083fec41f3c}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_AxisState :
+(
+    Disabled    := 0,
+    Standby     := 10,
+    Moving      := 20,
+    Stopping    := 30,
+    ErrorStop   := 40,
+    Resetting   := 50
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,41 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="MAIN" Id="{feb945dc-cb1d-49f9-a0b5-e5f7f13ccee2}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM MAIN
+VAR
+    // Hardware & NC Links (DO NOT RENAME - preserves existing Solution Explorer links)
+    stAxis1         : AXIS_REF;
+    stAxisSim       : AXIS_REF;
+    nAxis1DiagCode  AT %I* : UDINT;
+
+    // Reusable Motion Axis Wrappers
+    fbJoint1        : FB_ServoAxis;
+    fbJointSim      : FB_ServoAxis;
+
+    // Command & Status Interfaces
+    stJoint1Cmd     : ST_AxisCommand;
+    stJoint1Status  : ST_AxisStatus;
+    stSimCmd        : ST_AxisCommand := (bEnable := TRUE, fTargetVel := 150.0);
+    stSimStatus     : ST_AxisStatus;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Hardware Joint 1 (AX5206 Channel A - ready for real cabinet deployment)
+fbJoint1(
+    bSimulateDrive  := FALSE,
+    nDriveDiagCode  := nAxis1DiagCode,
+    stCmd           := stJoint1Cmd,
+    stStatus        => stJoint1Status,
+    stAxis          := stAxis1
+);
+
+// Virtual Joint (Laptop simulation & sequence verification)
+fbJointSim(
+    bSimulateDrive  := TRUE,
+    nDriveDiagCode  := 0,
+    stCmd           := stSimCmd,
+    stStatus        => stSimStatus,
+    stAxis          := stAxisSim
+);]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,183 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_ServoAxis" Id="{cc7b1222-dba4-4022-8957-4a823b23c4be}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_ServoAxis
+VAR_INPUT
+    bSimulateDrive  : BOOL;             // TRUE = bypass SoE drive reset (virtual axis)
+    nDriveDiagCode  : UDINT;            // Linked S-0-0390 cyclic PDO diagnostic code
+    stCmd           : ST_AxisCommand;   // Command interface
+END_VAR
+VAR_OUTPUT
+    stStatus        : ST_AxisStatus;    // Telemetry & diagnostic interface
+END_VAR
+VAR_IN_OUT
+    stAxis          : AXIS_REF;         // Reference to NC axis
+END_VAR
+VAR
+    // PLCopen & Beckhoff Drive Function Blocks
+    fbPower         : MC_Power;
+    fbMoveAbs       : MC_MoveAbsolute;
+    fbHalt          : MC_Halt;
+    fbReset         : MC_Reset;
+    fbSoEReset      : FB_SoEReset;
+
+    // Edge Detectors (prevent continuous re-triggering)
+    rtMoveAbs       : R_TRIG;
+    rtHalt          : R_TRIG;
+    rtReset         : R_TRIG;
+
+    // Internal State Machine Tracking
+    eState          : E_AxisState := E_AxisState.Disabled;
+    nResetStep      : UINT := 0;
+    bPowerEnable    : BOOL := FALSE;
+    bExecMoveAbs    : BOOL := FALSE;
+    bExecHalt       : BOOL := FALSE;
+    bExecReset      : BOOL := FALSE;
+    bExecSoEReset   : BOOL := FALSE;
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// 1. Always refresh NC axis status first every PLC scan
+stAxis.ReadStatus();
+
+// 2. Sample rising edges on command triggers
+rtMoveAbs(CLK := stCmd.bMoveAbs);
+rtHalt(CLK := stCmd.bHalt);
+rtReset(CLK := stCmd.bReset);
+
+// Default single-scan pulse flags low
+bExecMoveAbs := FALSE;
+bExecHalt    := FALSE;
+
+// 3. Global fault supervision (forces ErrorStop from any active state)
+IF (stAxis.Status.Error OR stAxis.Status.DriveDeviceError)
+   AND (eState <> E_AxisState.ErrorStop)
+   AND (eState <> E_AxisState.Resetting) THEN
+    bPowerEnable  := FALSE;
+    bExecReset    := FALSE;
+    bExecSoEReset := FALSE;
+    eState        := E_AxisState.ErrorStop;
+END_IF
+
+// 4. Deterministic Axis State Machine
+CASE eState OF
+
+    E_AxisState.Disabled:
+        bPowerEnable := stCmd.bEnable;
+        IF stCmd.bEnable AND fbPower.Status THEN
+            eState := E_AxisState.Standby;
+        END_IF
+
+    E_AxisState.Standby:
+        IF NOT stCmd.bEnable THEN
+            bPowerEnable := FALSE;
+            eState := E_AxisState.Disabled;
+        ELSIF rtMoveAbs.Q AND (stCmd.fTargetVel > 0.0) THEN
+            bExecMoveAbs := TRUE;
+            eState := E_AxisState.Moving;
+        END_IF
+
+    E_AxisState.Moving:
+        IF NOT stCmd.bEnable THEN
+            bPowerEnable := FALSE;
+            eState := E_AxisState.Disabled;
+        ELSIF rtHalt.Q THEN
+            bExecHalt := TRUE;
+            eState := E_AxisState.Stopping;
+        ELSIF rtMoveAbs.Q AND (stCmd.fTargetVel > 0.0) THEN
+            // Allow on-the-fly target blending (BufferMode := MC_Aborting)
+            bExecMoveAbs := TRUE;
+        ELSIF fbMoveAbs.Done OR (NOT fbMoveAbs.Busy AND stAxis.Status.NotMoving) THEN
+            eState := E_AxisState.Standby;
+        END_IF
+
+    E_AxisState.Stopping:
+        IF fbHalt.Done OR stAxis.Status.NotMoving THEN
+            eState := E_AxisState.Standby;
+        END_IF
+
+    E_AxisState.ErrorStop:
+        bPowerEnable := FALSE;
+        IF rtReset.Q THEN
+            nResetStep := 10;
+            eState := E_AxisState.Resetting;
+        END_IF
+
+    E_AxisState.Resetting:
+        CASE nResetStep OF
+            10: // Step 1: Ensure drive power is completely removed
+                bPowerEnable := FALSE;
+                IF NOT fbPower.Status THEN
+                    IF bSimulateDrive THEN
+                        nResetStep := 30; // Skip SoE hardware reset in simulation
+                    ELSE
+                        bExecSoEReset := TRUE;
+                        nResetStep := 20;
+                    END_IF
+                END_IF
+
+            20: // Step 2: Clear AX5206 hardware fault via Sercos/SoE
+                IF NOT fbSoEReset.Busy THEN
+                    bExecSoEReset := FALSE;
+                    nResetStep := 30;
+                END_IF
+
+            30: // Step 3: Clear NC axis error state
+                bExecReset := TRUE;
+                IF fbReset.Done OR fbReset.Error THEN
+                    bExecReset := FALSE;
+                    nResetStep := 40;
+                END_IF
+
+            40: // Step 4: Return to Disabled (will auto-re-enable if stCmd.bEnable is TRUE)
+                nResetStep := 0;
+                eState := E_AxisState.Disabled;
+        END_CASE
+
+END_CASE
+
+// 5. Execute underlying motion & drive blocks
+fbPower(
+    Axis            := stAxis,
+    Enable          := bPowerEnable,
+    Enable_Positive := bPowerEnable,
+    Enable_Negative := bPowerEnable,
+    Override        := LIMIT(0.0, stCmd.fOverride, 100.0)
+);
+
+fbMoveAbs(
+    Axis        := stAxis,
+    Execute     := bExecMoveAbs,
+    Position    := stCmd.fTargetPos,
+    Velocity    := stCmd.fTargetVel,
+    BufferMode  := MC_Aborting
+);
+
+fbHalt(
+    Axis    := stAxis,
+    Execute := bExecHalt
+);
+
+fbReset(
+    Axis    := stAxis,
+    Execute := bExecReset
+);
+
+fbSoEReset(
+    Axis    := stAxis,
+    Execute := bExecSoEReset,
+    Timeout := T#2S
+);
+
+// 6. Populate clean read-only telemetry output structure
+stStatus.eState         := eState;
+stStatus.bReady         := (eState = E_AxisState.Standby) AND fbPower.Status;
+stStatus.bBusy          := (eState = E_AxisState.Moving) OR (eState = E_AxisState.Stopping) OR (eState = E_AxisState.Resetting);
+stStatus.bInPosition    := stAxis.Status.InTargetPosition AND stAxis.Status.NotMoving;
+stStatus.bError         := (eState = E_AxisState.ErrorStop) OR stAxis.Status.Error OR stAxis.Status.DriveDeviceError;
+stStatus.nNcErrorId     := stAxis.Status.ErrorID;
+stStatus.nDriveDiagCode := nDriveDiagCode;
+stStatus.fActPos        := stAxis.NcToPlc.ActPos;
+stStatus.fActVel        := stAxis.NcToPlc.ActVelo;]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

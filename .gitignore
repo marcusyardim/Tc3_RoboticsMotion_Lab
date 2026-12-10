@@ -48,3 +48,5 @@ LineIDs.dbg.bak
 *.~u
 *.project.~u
 *.suo
+# TcXaeShell browser log
+debug.log
