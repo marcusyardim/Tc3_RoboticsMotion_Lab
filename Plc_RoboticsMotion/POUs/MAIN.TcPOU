@@ -3,39 +3,44 @@
   <POU Name="MAIN" Id="{feb945dc-cb1d-49f9-a0b5-e5f7f13ccee2}" SpecialFunc="None">
     <Declaration><![CDATA[PROGRAM MAIN
 VAR
-    // Hardware & NC Links (DO NOT RENAME - preserves existing Solution Explorer links)
+    // Existing hardware links preserved
     stAxis1         : AXIS_REF;
     stAxisSim       : AXIS_REF;
     nAxis1DiagCode  AT %I* : UDINT;
 
-    // Reusable Motion Axis Wrappers
-    fbJoint1        : FB_ServoAxis;
-    fbJointSim      : FB_ServoAxis;
+    // 6-Axis Robot Joint Array
+    arrAxisRefs     : ARRAY[1..6] OF AXIS_REF;
+    arrJoints       : ARRAY[1..6] OF FB_ServoAxis;
+    arrJointCmd     : ARRAY[1..6] OF ST_AxisCommand;
+    arrJointStatus  : ARRAY[1..6] OF ST_AxisStatus;
 
-    // Command & Status Interfaces
-    stJoint1Cmd     : ST_AxisCommand;
-    stJoint1Status  : ST_AxisStatus;
-    stSimCmd        : ST_AxisCommand := (bEnable := TRUE, fTargetVel := 150.0);
-    stSimStatus     : ST_AxisStatus;
+    // Cell Sequencer & Operator Controls
+    fbCellSeq       : FB_CellSequencer;
+    bCellEnable     : BOOL := TRUE;
+    bCellStart      : BOOL := FALSE;
+    bCellReset      : BOOL := FALSE;
+    i               : UINT;
 END_VAR]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Hardware Joint 1 (AX5206 Channel A - ready for real cabinet deployment)
-fbJoint1(
-    bSimulateDrive  := FALSE,
-    nDriveDiagCode  := nAxis1DiagCode,
-    stCmd           := stJoint1Cmd,
-    stStatus        => stJoint1Status,
-    stAxis          := stAxis1
+      <ST><![CDATA[// 1. Coordinate cell sequence
+fbCellSeq(
+    bEnableCell     := bCellEnable,
+    bStartCycle     := bCellStart,
+    bResetCell      := bCellReset,
+    arrJointStatus  := arrJointStatus,
+    arrJointCmd     := arrJointCmd
 );
 
-// Virtual Joint (Laptop simulation & sequence verification)
-fbJointSim(
-    bSimulateDrive  := TRUE,
-    nDriveDiagCode  := 0,
-    stCmd           := stSimCmd,
-    stStatus        => stSimStatus,
-    stAxis          := stAxisSim
-);]]></ST>
+// 2. Execute all 6 servo joint instances deterministically
+FOR i := 1 TO 6 DO
+    arrJoints[i](
+        bSimulateDrive  := TRUE,
+        nDriveDiagCode  := 0,
+        stCmd           := arrJointCmd[i],
+        stStatus        => arrJointStatus[i],
+        stAxis          := arrAxisRefs[i]
+    );
+END_FOR]]></ST>
     </Implementation>
   </POU>
 </TcPlcObject>

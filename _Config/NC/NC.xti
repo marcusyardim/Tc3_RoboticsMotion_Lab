@@ -19,5 +19,11 @@
 		<Axis File="Axis 1.xti" Id="1"/>
 		<Axis File="Axis 2.xti" Id="2"/>
 		<Axis File="Axis_Sim.xti" Id="3"/>
+		<Axis File="Joint_1.xti" Id="4"/>
+		<Axis File="Joint_2.xti" Id="5"/>
+		<Axis File="Joint_3.xti" Id="6"/>
+		<Axis File="Joint_4.xti" Id="7"/>
+		<Axis File="Joint_5.xti" Id="8"/>
+		<Axis File="Joint_6.xti" Id="9"/>
 	</NC>
 </TcSmItem>

@@ -1,0 +1,11 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_RobotPose" Id="{e036f3eb-7970-4423-b741-87d78b5dd4c5}">
+    <Declaration><![CDATA[TYPE ST_RobotPose :
+STRUCT
+    arrJointPos     : ARRAY[1..6] OF LREAL;     // Target angles/positions for J1..J6
+    fJointVel       : LREAL := 120.0;           // Synchronized move velocity
+END_STRUCT
+END_TYPE]]></Declaration>
+  </DUT>
+</TcPlcObject>

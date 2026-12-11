@@ -1,0 +1,177 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_CellSequencer" Id="{e4d01f7b-015c-41ee-8c9b-7929f469f800}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_CellSequencer
+VAR_INPUT
+    bEnableCell     : BOOL;                             // Master enable for all 6 joints
+    bStartCycle     : BOOL;                             // Rising-edge start trigger
+    bResetCell      : BOOL;                             // Rising-edge fault reset across all joints
+    arrJointStatus  : ARRAY[1..6] OF ST_AxisStatus;     // Live telemetry from J1..J6
+END_VAR
+VAR_OUTPUT
+    eCellState      : E_CellState := E_CellState.Idle;
+    bCycleBusy      : BOOL;
+    bCycleDone      : BOOL;
+    bCellError      : BOOL;
+    nFaultedJoint   : UINT;                             // 1..6 indicating which joint faulted
+END_VAR
+VAR_IN_OUT
+    arrJointCmd     : ARRAY[1..6] OF ST_AxisCommand;    // Command bus to J1..J6
+END_VAR
+VAR
+    rtStart         : R_TRIG;
+    rtReset         : R_TRIG;
+    i               : UINT;
+    bAllReady       : BOOL;
+    bAllInPos       : BOOL;
+    bAnyError       : BOOL;
+    bCmdSent        : BOOL;
+
+    // Predefined Cell Waypoints (J1..J6)
+    stPoseHome      : ST_RobotPose := (arrJointPos := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], fJointVel := 100.0);
+    stPoseApproach  : ST_RobotPose := (arrJointPos := [45.0, -30.0, 60.0, 0.0, 45.0, 0.0], fJointVel := 150.0);
+    stPosePick      : ST_RobotPose := (arrJointPos := [45.0, -45.0, 75.0, 0.0, 60.0, 90.0], fJointVel := 80.0);
+    stPosePlace     : ST_RobotPose := (arrJointPos := [-45.0, -35.0, 65.0, 0.0, 50.0, 0.0], fJointVel := 150.0);
+END_VAR]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[rtStart(CLK := bStartCycle);
+rtReset(CLK := bResetCell);
+
+// 1. Aggregate status across all 6 joints every scan
+bAllReady     := TRUE;
+bAllInPos     := TRUE;
+bAnyError     := FALSE;
+nFaultedJoint := 0;
+
+FOR i := 1 TO 6 DO
+    arrJointCmd[i].bEnable := bEnableCell;
+    arrJointCmd[i].bReset  := FALSE;
+
+    IF NOT arrJointStatus[i].bReady THEN
+        bAllReady := FALSE;
+    END_IF
+    IF NOT arrJointStatus[i].bInPosition OR arrJointStatus[i].bBusy THEN
+        bAllInPos := FALSE;
+    END_IF
+    IF arrJointStatus[i].bError THEN
+        bAnyError     := TRUE;
+        nFaultedJoint := i;
+    END_IF
+END_FOR
+
+// 2. Global cell fault supervision
+IF bAnyError AND (eCellState <> E_CellState.Faulted) THEN
+    FOR i := 1 TO 6 DO
+        arrJointCmd[i].bMoveAbs := FALSE;
+    END_FOR
+    bCmdSent   := FALSE;
+    eCellState := E_CellState.Faulted;
+END_IF
+
+// 3. Deterministic Pick-and-Place Cell State Machine
+CASE eCellState OF
+
+    E_CellState.Idle:
+        bCycleDone := FALSE;
+        bCmdSent   := FALSE;
+        IF bEnableCell AND NOT bAllReady THEN
+            eCellState := E_CellState.PoweringUp;
+        ELSIF bEnableCell AND bAllReady AND rtStart.Q THEN
+            eCellState := E_CellState.MoveHome;
+        END_IF
+
+    E_CellState.PoweringUp:
+        IF NOT bEnableCell THEN
+            eCellState := E_CellState.Idle;
+        ELSIF bAllReady THEN
+            eCellState := E_CellState.Idle;
+        END_IF
+
+    E_CellState.MoveHome:
+        IF NOT bCmdSent THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].fTargetPos := stPoseHome.arrJointPos[i];
+                arrJointCmd[i].fTargetVel := stPoseHome.fJointVel;
+                arrJointCmd[i].bMoveAbs   := TRUE;
+            END_FOR
+            bCmdSent := TRUE;
+        ELSIF bAllInPos THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].bMoveAbs := FALSE;
+            END_FOR
+            bCmdSent   := FALSE;
+            eCellState := E_CellState.MovePickApproach;
+        END_IF
+
+    E_CellState.MovePickApproach:
+        IF NOT bCmdSent THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].fTargetPos := stPoseApproach.arrJointPos[i];
+                arrJointCmd[i].fTargetVel := stPoseApproach.fJointVel;
+                arrJointCmd[i].bMoveAbs   := TRUE;
+            END_FOR
+            bCmdSent := TRUE;
+        ELSIF bAllInPos THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].bMoveAbs := FALSE;
+            END_FOR
+            bCmdSent   := FALSE;
+            eCellState := E_CellState.MovePick;
+        END_IF
+
+    E_CellState.MovePick:
+        IF NOT bCmdSent THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].fTargetPos := stPosePick.arrJointPos[i];
+                arrJointCmd[i].fTargetVel := stPosePick.fJointVel;
+                arrJointCmd[i].bMoveAbs   := TRUE;
+            END_FOR
+            bCmdSent := TRUE;
+        ELSIF bAllInPos THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].bMoveAbs := FALSE;
+            END_FOR
+            bCmdSent   := FALSE;
+            eCellState := E_CellState.MovePlace;
+        END_IF
+
+    E_CellState.MovePlace:
+        IF NOT bCmdSent THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].fTargetPos := stPosePlace.arrJointPos[i];
+                arrJointCmd[i].fTargetVel := stPosePlace.fJointVel;
+                arrJointCmd[i].bMoveAbs   := TRUE;
+            END_FOR
+            bCmdSent := TRUE;
+        ELSIF bAllInPos THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].bMoveAbs := FALSE;
+            END_FOR
+            bCmdSent   := FALSE;
+            eCellState := E_CellState.Done;
+        END_IF
+
+    E_CellState.Done:
+        bCycleDone := TRUE;
+        IF rtStart.Q THEN
+            bCycleDone := FALSE;
+            eCellState := E_CellState.MoveHome;
+        END_IF
+
+    E_CellState.Faulted:
+        IF rtReset.Q THEN
+            FOR i := 1 TO 6 DO
+                arrJointCmd[i].bReset := TRUE;
+            END_FOR
+        ELSIF NOT bAnyError THEN
+            eCellState := E_CellState.Idle;
+        END_IF
+
+END_CASE
+
+// 4. Cell output status
+bCycleBusy := (eCellState >= E_CellState.MoveHome) AND (eCellState <= E_CellState.MovePlace);
+bCellError := (eCellState = E_CellState.Faulted);]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>
